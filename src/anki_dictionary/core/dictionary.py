@@ -1425,8 +1425,10 @@ class DictInterface(QWidget):
         (the live web chrome already slices its dropdown to 50; this caps the
         persisted model that backs it).
         """
-        if len(self.historyModel.history) > limit:
-            self.historyModel.removeRows(0, len(self.historyModel.history) - limit)
+        # Newest entries come first, so the excess is at the end.
+        extra = len(self.historyModel.history) - limit
+        if extra > 0:
+            self.historyModel.removeRows(limit, extra)
 
     def saveHistory(self):
         # A4: keep the persisted history from growing without bound.
@@ -1473,8 +1475,6 @@ class DictInterface(QWidget):
         for i, item in enumerate(self.historyModel.history):
             if item and item[0] == term:
                 self.historyModel.removeRows(i)
-                if i < len(self.historyModel.justTerms):
-                    del self.historyModel.justTerms[i]
                 break
         self.pushSearchHistory()
 
