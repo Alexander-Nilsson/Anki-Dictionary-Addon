@@ -57,6 +57,12 @@ def closeDictionary():
     """Close dictionary when profile is unloaded."""
     if hasattr(mw, "ankiDictionary") and mw.ankiDictionary:
         mw.ankiDictionary.hide()  # ty:ignore[unresolved-attribute]
+    settings = getattr(mw, "dictSettings", None)
+    if settings:
+        # Left open, it crashes Anki on exit.
+        mw.__dict__["dictSettings"] = None
+        settings.close()
+        settings.deleteLater()
     hotkeys = getattr(mw, "hkThread", None)
     if hotkeys is not None:
         try:

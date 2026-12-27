@@ -498,14 +498,16 @@ class DictInterface(QWidget):
         self.readyToSearch = False
         self.restoreSizePos()
         self.initTooltips()
-        self.show()
-        self.dict.setFocus()
-        self.refresh_application_theme()
+        self.refresh_application_theme(reload_html=False)
         self.search_source = "manual"
         html, url = self.getHTMLURL(willSearch)
         self.dict.loadHTMLURL(html, url)
         self.alwaysOnTop = self.config["dictAlwaysOnTop"]
         self.maybeSetToAlwaysOnTop()
+        # Show last: loading the page or changing flags on a visible window
+        # makes it flash.
+        self.show()
+        self.dict.setFocus()
 
     def maybeSetToAlwaysOnTop(self):
         if self.alwaysOnTop:

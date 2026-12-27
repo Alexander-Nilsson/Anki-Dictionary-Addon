@@ -4,6 +4,7 @@ Logging utility for the Anki Dictionary Addon.
 
 import logging
 import os
+import sys
 from logging.handlers import TimedRotatingFileHandler
 
 import aqt
@@ -31,8 +32,9 @@ def get_logger(name: str) -> logging.Logger:
     logger.setLevel(logging.DEBUG)
 
     if not logger.handlers:
-        # Console handler - Keep at WARNING to avoid triggering Anki's error dialog
-        console_handler = logging.StreamHandler()
+        # Console handler - stdout, because Anki shows an error dialog for
+        # anything written to stderr
+        console_handler = logging.StreamHandler(sys.stdout)
         console_handler.setLevel(logging.WARNING)
         console_handler.setFormatter(logging.Formatter(LOG_FORMAT))
         logger.addHandler(console_handler)
