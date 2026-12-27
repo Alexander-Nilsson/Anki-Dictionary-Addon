@@ -227,8 +227,13 @@ class DictDB:
             lid = self.getLangIdFromDict(d_clean)
             table_name = self.formatDictName(lid, d_clean)
 
-        self.dropTables(table_name)
+        # Exact name, not dropTables(): that matches with LIKE, where the "_" in
+        # "Dict_A" is a wildcard and would also drop "DictXA".
         cursor = self._get_cursor()
+        cursor.execute(
+            "DROP TABLE IF EXISTS " + self._quote_identifier(table_name) + ";"
+        )
+        self._invalidate_data_cache()
         cursor.execute(
             "DELETE FROM dictnames WHERE dictname = ? COLLATE NOCASE;", (d_clean,)
         )
