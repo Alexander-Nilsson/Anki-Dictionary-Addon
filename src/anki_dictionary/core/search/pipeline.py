@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html as html_mod
 import json
 import os
 import shutil
@@ -647,10 +648,12 @@ class SearchPipeline:
             'style="padding: var(--spacing-sm) 0;">'
         )
         for idx, item in enumerate(items):
-            user = item.get("user", "Unknown")
+            user = html_mod.escape(str(item.get("user", "Unknown")))
             votes = item.get("votes", 0)
-            origin = item.get("origin", "")
-            audio_url = item.get("audio_url", "")
+            origin = html_mod.escape(str(item.get("origin", "")))
+            # JSON makes a valid JS string, escape() keeps it inside onclick="".
+            js_url = html_mod.escape(json.dumps(item.get("audio_url", "")))
+            js_term = html_mod.escape(json.dumps(term))
             style = (
                 "display: flex; align-items: center; "
                 "margin-bottom: var(--spacing-sm); padding: var(--spacing-sm); "
@@ -663,7 +666,7 @@ class SearchPipeline:
             content += (
                 f'<div class="forvo-item {extra}" style="{style}">'
                 '<div onclick="animateForvoPlay(this);'
-                f" playAudio('{audio_url}')\" "
+                f' playAudio({js_url})" '
                 'style="cursor:pointer; font-size: 20px; '
                 "margin-right: var(--spacing-md); color: var(--search_term); "
                 "width: 32px; height: 32px; "
@@ -677,7 +680,7 @@ class SearchPipeline:
                 f'<span style="font-size:0.85em">{origin}</span>'
                 f'<div style="font-size:0.8em">Votes: {votes}</div></div>'
                 '<div class="defTools" style="margin-left:auto;display:flex">'
-                f"<div onclick=\"ankiAudioExport('{term}','{audio_url}')\" "
+                f'<div onclick="ankiAudioExport({js_term},{js_url})" '
                 f'class="ankiExportButton"><img {img_tip} '
                 f'src="{self._base64_icon("anki.svg")}" '
                 'style="width:18px;height:18px"></div></div></div>'
