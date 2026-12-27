@@ -1101,10 +1101,11 @@ function finishImageLoad(token, rendered) {
     var pending = document.querySelectorAll(
         '.imgPending[data-img-token="' + token + '"]'
     );
+    var container = pending[0] && pending[0].closest('.imageCont.horizontal-layout');
     for (var i = 0; i < pending.length; i++) pending[i].remove();
-    if (rendered > 0) return;
-    var container = document.querySelector('.imageCont.horizontal-layout');
-    if (!container) return;
+    if (rendered > 0 || !container) return;
+    // A failed "load more" must not remove the images already shown.
+    if (container.querySelector('.imgBox:not(.imageLoader)')) return;
     // Every image failed to download - the search itself succeeded, so this is
     // not the "no results" state Python renders.
     var empty = document.createElement('div');
@@ -1119,12 +1120,11 @@ function finishImageLoad(token, rendered) {
  */
 function appendNewImages(html) {
     try {
-        // Find the image container
-        const container = document.querySelector('.imageCont.horizontal-layout');
-        if (!container) {
-            console.error('Image container not found');
-            return false;
-        }
+        // Find the image container that asked for more
+        const clicked = document.querySelector('.imageLoader.loading');
+        const container = clicked && clicked.closest('.imageCont.horizontal-layout');
+        // The tab was closed or searched again in the meantime
+        if (!container) return false;
         
         // Store the current scroll position
         const scrollContainer = container.closest('#defBox') || container.parentElement;
@@ -1137,33 +1137,21 @@ function appendNewImages(html) {
         // Find new images in the temporary div
         const newImages = tempDiv.querySelectorAll('.imgBox');
         
-        // Remove the old load-more tile from the container
-        const oldTile = container.querySelector('.imageLoader');
-        if (oldTile) {
-            oldTile.remove();
-        }
-        
         // Append new images to the existing container
         newImages.forEach((img, index) => {
             img.style.animationDelay = `${(index + 1) * 0.1}s`;
             container.appendChild(img);
         });
         
-        // Add a fresh load-more tile at the end
-        const loadMoreTile = document.createElement('div');
-        loadMoreTile.className = 'imgBox imageLoader';
-        loadMoreTile.innerHTML = '<div class="imageHighlight"></div><div class="loadMoreIcon">+</div><div class="loadMoreText">Load More</div>';
-        
-        // Restore the term from an existing tile's onclick attribute
-        const existingTile = document.querySelector('.imageLoader');
-        if (existingTile) {
-            const match = existingTile.getAttribute('onclick').match(/loadMoreImages\(this,\s*['"](.+?)['"]\)/);
-            if (match) {
-                loadMoreTile.setAttribute('onclick', "loadMoreImages(this, '" + match[1] + "')");
-            }
+        // Move the load-more tile to the end and make it clickable again
+        const loadMoreTile = container.querySelector('.imageLoader');
+        if (loadMoreTile) {
+            loadMoreTile.classList.remove('loading');
+            loadMoreTile.querySelector('.loadMoreIcon').textContent = '+';
+            loadMoreTile.querySelector('.loadMoreText').textContent = 'Load More';
+            container.appendChild(loadMoreTile);
         }
-        container.appendChild(loadMoreTile);
-        
+
         // Ensure the container maintains scrolling capability
         if (scrollContainer) {
             scrollContainer.style.overflowY = 'auto';

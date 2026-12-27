@@ -202,14 +202,15 @@ function navigateDef(ev: Event, next: boolean): void {
 
 // ── images ─────────────────────────────────────────
 
+function resetLoadMoreTile(tile: HTMLElement): void {
+  const icon = tile.querySelector(".loadMoreIcon");
+  const text = tile.querySelector(".loadMoreText");
+  if (icon) icon.textContent = "+";
+  if (text) text.textContent = "Load More";
+  tile.classList.remove("loading");
+}
+
 function loadMoreImages(tile: HTMLElement, term: string): void {
-  const reset = (): void => {
-    const icon = tile.querySelector(".loadMoreIcon");
-    const text = tile.querySelector(".loadMoreText");
-    if (icon) icon.textContent = "+";
-    if (text) text.textContent = "Load More";
-    tile.classList.remove("loading");
-  };
   try {
     tile.classList.add("loading");
     const icon = tile.querySelector(".loadMoreIcon");
@@ -220,11 +221,11 @@ function loadMoreImages(tile: HTMLElement, term: string): void {
       pycmd(CMD.getMoreImages(term));
     } else {
       console.error("pycmd not available");
-      reset();
+      resetLoadMoreTile(tile);
     }
   } catch (err) {
     console.error("Error in loadMoreImages:", err);
-    reset();
+    resetLoadMoreTile(tile);
   }
 }
 
@@ -286,10 +287,11 @@ export function finishImageLoad(token: string, rendered: number): void {
   const pending = document.querySelectorAll(
     `.imgPending[data-img-token="${CSS.escape(token)}"]`,
   );
+  const container = pending[0]?.closest(".imageCont.horizontal-layout");
   for (const slot of Array.from(pending)) slot.remove();
-  if (rendered > 0) return;
-  const container = document.querySelector(".imageCont.horizontal-layout");
-  if (!container) return;
+  if (rendered > 0 || !container) return;
+  // A failed "load more" must not remove the images already shown.
+  if (container.querySelector(".imgBox:not(.imageLoader)")) return;
   // Every image failed to download — the search itself succeeded, so this is
   // not the "no results" state Python renders.
   const empty = document.createElement("div");
@@ -301,11 +303,13 @@ export function finishImageLoad(token: string, rendered: number): void {
 /** Append more image boxes to the existing gallery (legacy load-more path). */
 export function appendNewImages(html: string): void {
   try {
-    const container = document.querySelector(".imageCont.horizontal-layout");
-    if (!container) {
-      console.error("Image container not found");
-      return;
-    }
+    // The clicked tile is still marked as loading; with several tabs open it
+    // tells us which gallery asked for more.
+    const container = document
+      .querySelector(".imageLoader.loading")
+      ?.closest(".imageCont.horizontal-layout");
+    // The tab was closed or searched again in the meantime.
+    if (!container) return;
     const scrollContainer =
       container.closest<HTMLElement>("#defBox") ?? container.parentElement;
     const currentScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
@@ -314,29 +318,18 @@ export function appendNewImages(html: string): void {
     tempDiv.innerHTML = html;
     const newImages = tempDiv.querySelectorAll(".imgBox");
 
-    container.querySelector(".imageLoader")?.remove();
-
     newImages.forEach((img, index) => {
       (img as HTMLElement).style.animationDelay = `${(index + 1) * 0.1}s`;
       container.appendChild(img);
     });
 
-    // Re-add a fresh load-more tile, preserving the term from the old one.
-    const loadMoreTile = document.createElement("div");
-    loadMoreTile.className = "imgBox imageLoader";
-    loadMoreTile.innerHTML =
-      '<div class="imageHighlight"></div><div class="loadMoreIcon">+</div><div class="loadMoreText">Load More</div>';
-    const existingTile = document.querySelector(".imageLoader");
-    const match = existingTile
-      ?.getAttribute("onclick")
-      ?.match(/loadMoreImages\(this,\s*['"](.+?)['"]\)/);
-    if (match) {
-      loadMoreTile.setAttribute(
-        "onclick",
-        `loadMoreImages(this, '${match[1]}')`,
-      );
+    // Move the load-more tile to the end and make it clickable again. Reusing
+    // it keeps its onclick, so it works more than once.
+    const loadMoreTile = container.querySelector<HTMLElement>(".imageLoader");
+    if (loadMoreTile) {
+      resetLoadMoreTile(loadMoreTile);
+      container.appendChild(loadMoreTile);
     }
-    container.appendChild(loadMoreTile);
 
     if (scrollContainer) {
       scrollContainer.style.overflowY = "auto";
