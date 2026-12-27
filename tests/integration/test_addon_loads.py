@@ -344,9 +344,12 @@ class TestHistoryAndSessionActions:
         instance.historyModel = MagicMock()
         instance.historyModel.history = [["a", "2026-01-01"], ["b", "2026-01-02"]]
         instance.historyModel.justTerms = ["a", "b"]
-        instance.historyModel.removeRows.side_effect = lambda pos, rows=1: (
-            instance.historyModel.history.__delitem__(slice(pos, pos + rows))
-        )
+
+        def remove_rows(pos, rows=1):
+            del instance.historyModel.history[pos : pos + rows]
+            del instance.historyModel.justTerms[pos : pos + rows]
+
+        instance.historyModel.removeRows.side_effect = remove_rows
         return instance
 
     def test_delete_history_entry_removes_row_and_pushes(self):
@@ -369,7 +372,8 @@ class TestHistoryAndSessionActions:
     def test_prune_history_caps_rows(self):
         inst = self._dict_interface()
         inst.pruneHistory(limit=1)
-        assert [row[0] for row in inst.historyModel.history] == ["b"]
+        # History is newest first, so the oldest row is the one dropped.
+        assert [row[0] for row in inst.historyModel.history] == ["a"]
 
     def test_save_session_caps_and_persists(self):
         inst = self._dict_interface()

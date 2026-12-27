@@ -65,24 +65,23 @@ class HistoryModel(QAbstractTableModel):
         term=False,
         date=False,
     ):  # ty:ignore[invalid-method-override]
-        if not position:
-            position = self.rowCount()
-        self.beginInsertRows(QModelIndex(), position, position)
-        for _row in range(rows):
-            if term and date:
-                if term in self.justTerms:
-                    index = self.justTerms.index(term)
-                    self.removeRows(index)
-                    del self.justTerms[index]
-                self.history.insert(0, [term, date])
-                self.justTerms.insert(0, term)
-        self.endInsertRows()
+        if term and date:
+            if term in self.justTerms:
+                self.removeRows(self.justTerms.index(term))
+            # Newest first: new searches always go to the top.
+            self.beginInsertRows(QModelIndex(), 0, 0)
+            self.history.insert(0, [term, date])
+            self.justTerms.insert(0, term)
+            self.endInsertRows()
         self.dictInt.saveHistory()  # ty:ignore[unresolved-attribute]
         return True
 
     def removeRows(self, position, rows=1, index=QModelIndex()):  # noqa: B008  # ty:ignore[invalid-method-override]
+        if rows <= 0:
+            return False
         self.beginRemoveRows(QModelIndex(), position, position + rows - 1)
         del self.history[position : position + rows]
+        del self.justTerms[position : position + rows]
         self.endRemoveRows()
         self.dictInt.saveHistory()  # ty:ignore[unresolved-attribute]
         return True
