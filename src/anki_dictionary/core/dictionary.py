@@ -36,6 +36,9 @@ from .search.pipeline import SearchPipeline
 
 logger = get_logger(__name__.split(".")[-1])
 
+# Long enough for compounds and phrases, short enough to ignore pasted text.
+MAX_TERM_LENGTH = 100
+
 import codecs
 import datetime
 
@@ -1178,11 +1181,13 @@ class DictInterface(QWidget):
         self.activateWindow()
 
     def cleanTermBrackets(self, term):
-        return re.sub(
-            r"(?:\[.*\])|(?:\(.*\))|(?:《.*》)|(?:（.*）)|\(|\)|\[|\]|《|》|（|）",
-            "",
-            term,
-        )[:30]
+        # Each pair is matched on its own, so "(to) run (fast)" keeps "run".
+        cleaned = re.sub(r"\[[^\[\]]*\]|\([^()]*\)|《[^《》]*》|（[^（）]*）", "", term)
+        cleaned = re.sub(r"[()\[\]《》（）]", "", cleaned)
+        if not cleaned.strip():
+            # The whole term was in brackets: search what is inside them.
+            cleaned = re.sub(r"[()\[\]《》（）]", "", term)
+        return re.sub(r"\s+", " ", cleaned).strip()[:MAX_TERM_LENGTH]
 
     def initSearch(self, term=False, source="manual"):
         self.ensureVisible()
