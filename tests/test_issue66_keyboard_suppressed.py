@@ -166,14 +166,14 @@ def _platform(name: str):
         yield
 
 
-def _clip() -> clip_thread.ClipThread:
+def _clip(mw=None) -> clip_thread.ClipThread:
     """Build a ClipThread with pynput faked."""
     fake_keyboard = MagicMock()
     with patch.dict(
         sys.modules, {"pynput": MagicMock(), "pynput.keyboard": fake_keyboard}
     ):
         with patch("pynput.keyboard", fake_keyboard, create=True):
-            return clip_thread.ClipThread(MagicMock(), "/tmp")
+            return clip_thread.ClipThread(mw or MagicMock(), "/tmp")
 
 
 class TestIssue66KeyboardNotSuppressed(unittest.TestCase):
@@ -205,6 +205,19 @@ class TestIssue66KeyboardNotSuppressed(unittest.TestCase):
                     thread = _clip()
                     thread.run()
                 thread._clip_timer.start.assert_called_once()
+
+    def test_only_text_copied_after_startup_is_searched(self):
+        mw = MagicMock(AnkiDictConfig={})
+        text = mw.app.clipboard.return_value.text
+        text.return_value = "copied before Anki started"
+        thread = _clip(mw)
+        thread.search = MagicMock()
+        thread.poll_clipboard()
+        thread.search.emit.assert_not_called()
+
+        text.return_value = "cat"
+        thread.poll_clipboard()
+        thread.search.emit.assert_called_once_with("cat")
 
 
 if __name__ == "__main__":
