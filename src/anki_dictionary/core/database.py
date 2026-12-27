@@ -658,6 +658,8 @@ class DictDB:
             + " (term, altterm, pronunciation, pos, definition, examples, audio, frequency, starCount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
             dictionaryData,
         )
+        for column in self._FREQUENCY_INDEX_COLUMNS:
+            self._create_frequency_index(cursor, dictName, column)
         self._invalidate_data_cache()
 
     def dropTables(self, text: str) -> None:
@@ -767,50 +769,59 @@ class DictDB:
         )
         self.commitChanges()
 
-    def get_terms_for_suggestions(self, dict_name: str, limit: int = 40) -> list[str]:
-        """Return a small sample of terms for the fuzzy "did you mean" (U4).
+    def get_similar_terms(
+        self, dict_name: str, term: str, limit: int = 40
+    ) -> list[str]:
+        """Return dictionary terms spelled like ``term`` for "did you mean".
 
-        Queries the dictionary's data table for its most frequent terms
-        (``frequency`` ordering, NULLs trailing) so the no-results suggestion
-        rank has something cheap to compare against. Both ``term`` and
-        ``altterm`` columns are included; duplicates are dropped.
+        Only uses indexed lookups: the term with one letter removed or two
+        neighbours swapped, then terms sharing the longest possible start.
         """
-        if not self._ensure_connection():
+        if not self._ensure_connection() or not term:
             return []
-        mapping = self.getDictToTable()
-        table = ""
-        for key, info in mapping.items():
-            if key == dict_name or (info or {}).get("dict") == dict_name:
-                table = info["dict"]
+        for key, info in self.getDictToTable().items():
+            if key == dict_name or info["dict"] == dict_name:
+                safe_table = self._quote_identifier(info["dict"])
                 break
-        if not table:
+        else:
             return []
-        safe_table = self._quote_identifier(table)
+        size = len(term)
+        forms = list(dict.fromkeys((term, term.capitalize())))
+        typos = {
+            typo
+            for form in forms
+            for i in range(size)
+            for typo in (
+                form[:i] + form[i + 1 :],
+                form[:i] + form[i : i + 2][::-1] + form[i + 2 :],
+            )
+        }
+        typos.discard("")
         cursor = self._get_cursor()
-        out: list[str] = []
-        seen: set[str] = set()
+        out: dict[str, None] = {}
         for col in ("term", "altterm"):
-            try:
-                cursor.execute(
-                    "SELECT DISTINCT "
-                    + col
-                    + " FROM "
-                    + safe_table
-                    + " WHERE "
-                    + col
-                    + " != '' ORDER BY frequency DESC LIMIT ?;",
-                    (limit,),
-                )
-                for row in cursor.fetchall():
-                    if not row[0]:
-                        continue
-                    key = row[0].lower()
-                    if key not in seen:
-                        seen.add(key)
-                        out.append(row[0])
-            except Exception:
-                continue
-        return out[:limit]
+            marks = ",".join("?" for _ in typos)
+            cursor.execute(
+                f"SELECT DISTINCT {col} FROM {safe_table} WHERE {col} IN ({marks});",
+                tuple(typos),
+            )
+            out.update((row[0], None) for row in cursor.fetchall())
+            found = 0
+            for length in range(size, max(1, size // 2) - 1, -1):
+                for form in forms:
+                    start = form[:length]
+                    cursor.execute(
+                        f"SELECT DISTINCT {col} FROM {safe_table}"
+                        f" WHERE {col} >= ? AND {col} < ?"
+                        f" ORDER BY ABS(LENGTH({col}) - ?) LIMIT ?;",
+                        (start, start + "\U0010ffff", size, limit),
+                    )
+                    rows = cursor.fetchall()
+                    found += len(rows)
+                    out.update((row[0], None) for row in rows)
+                if found >= limit:
+                    break
+        return list(out)
 
     def getTermHeaders(self) -> dict[str, list[str]] | None:
         """Get term headers for all dictionaries."""

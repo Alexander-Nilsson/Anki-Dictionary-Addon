@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Lock
 from typing import Any
 
@@ -265,6 +268,47 @@ class SearchQueryBuilder:
         self._cache_put(cache_key, rows)
         return rows
 
+    def _scan_tables(
+        self, jobs: dict[str, tuple[Any, ...]], dict_limit: int
+    ) -> dict[str, list[tuple[Any, ...]]]:
+        """Search the definitions of several dictionaries at the same time.
+
+        Definition searches read whole tables, so each table is scanned on its
+        own read-only connection.  Tables missing from the result (nothing to
+        gain, or an error) are searched one by one by the caller.
+        """
+        conn = self._db.conn
+        # Other connections cannot see rows that are not committed yet.
+        if len(jobs) < 2 or not self._db.db_file or conn.in_transaction:
+            return {}
+        uri = Path(self._db.db_file).resolve().as_uri() + "?mode=ro"
+
+        def scan(job: tuple[str, tuple[Any, ...]]) -> list[tuple[Any, ...]] | None:
+            table, terms = job
+            to_query = self.get_query_criteria("definition", list(terms))
+            cache_key = (table, to_query, terms, dict_limit)
+            rows = self._cache_get(cache_key)
+            if rows is not None:
+                return rows
+            try:
+                own = sqlite3.connect(uri, uri=True)
+                try:
+                    own.execute("PRAGMA case_sensitive_like=ON;")
+                    rows = self._table_search(
+                        own.cursor(), table, to_query, dict_limit, terms
+                    )
+                finally:
+                    own.close()
+            except sqlite3.Error as e:
+                logger.warning(f"Parallel search failed for '{table}': {e}")
+                return None
+            self._cache_put(cache_key, rows)
+            return rows
+
+        with ThreadPoolExecutor(min(8, os.cpu_count() or 1, len(jobs))) as pool:
+            found = zip(jobs, pool.map(scan, jobs.items()), strict=True)
+            return {table: rows for table, rows in found if rows is not None}
+
     def get_term_frequency_info(
         self, term: str, lang: str, config: dict[str, Any]
     ) -> dict[str, Any]:
@@ -338,12 +382,9 @@ class SearchQueryBuilder:
         extra_data = {lang: self._db._get_extra_data(lang) for lang in langs}
         config = get_addon_config()
 
-        for dic in group:
+        def plan(dic: dict[str, Any]) -> tuple[str, str, list[str]]:
+            """Return the table, language and search terms for a dictionary."""
             d_name = dic["dict"]
-            if d_name in ("Images", "LLM", "Forvo"):
-                results[d_name] = True
-                continue
-
             info = (
                 dict_mapping.get(d_name)
                 or dict_mapping.get(d_name.lower())
@@ -359,8 +400,6 @@ class SearchQueryBuilder:
                 table_name = d_name
                 lang = dic.get("lang", "")
 
-            providers = extra_data.get(lang, [])
-
             cache_key = f"{lang}_{sT}" if not deinflect else lang
             if cache_key in already_conj_typed:
                 current_terms = already_conj_typed[cache_key]
@@ -373,16 +412,40 @@ class SearchQueryBuilder:
                     current_terms = list(base_terms)
                 current_terms = self.apply_search_type(current_terms, sT)
                 already_conj_typed[cache_key] = current_terms
+            return table_name, lang, current_terms
+
+        scanned: dict[str, list[tuple[Any, ...]]] = {}
+        if def_ex:
+            plans = [
+                plan(dic)
+                for dic in group
+                if dic["dict"] not in ("Images", "LLM", "Forvo")
+            ]
+            scanned = self._scan_tables(
+                {table: tuple(terms) for table, _lang, terms in plans}, dict_limit
+            )
+
+        for dic in group:
+            d_name = dic["dict"]
+            if d_name in ("Images", "LLM", "Forvo"):
+                results[d_name] = True
+                continue
+
+            table_name, lang, current_terms = plan(dic)
+            providers = extra_data.get(lang, [])
 
             to_query = self.get_query_criteria(column, current_terms, op)
             term_tuple = tuple(current_terms)
-            all_rows = self.execute_search(
-                table_name,
-                to_query,
-                dict_limit,
-                term_tuple,
-                self._covering_column(column, op, current_terms),
-            )
+            if table_name in scanned:
+                all_rows = scanned[table_name]
+            else:
+                all_rows = self.execute_search(
+                    table_name,
+                    to_query,
+                    dict_limit,
+                    term_tuple,
+                    self._covering_column(column, op, current_terms),
+                )
 
             if all_rows:
                 dict_res = []
