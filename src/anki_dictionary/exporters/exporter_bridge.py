@@ -21,6 +21,7 @@ import json
 import os
 from typing import Any
 
+from aqt.utils import tooltip
 from aqt.webview import AnkiWebView
 
 from ..utils.logger import get_logger
@@ -112,6 +113,9 @@ class ExporterBridge(AnkiWebView):
             exporter.set_web_field(payload.get("field", ""), payload.get("value"))
         elif dAct.startswith("exporter:add:"):
             exporter.apply_web_state(json.loads(dAct[len("exporter:add:") :]))
+            if exporter.pendingDownloads > 0:
+                tooltip("Still downloading media. Please try again in a moment.")
+                return
             exporter.addCard()
         elif dAct == "exporter:clear":
             exporter.clearCurrent()

@@ -83,6 +83,8 @@ class CardExporter:
         self.definitionList = []
         # Parallel to definitionList: `file://` thumbnails for image rows.
         self.definitionThumbs = []
+        # Images and audio still downloading; the card waits for them.
+        self.pendingDownloads = 0
         self.autoAddDefinitions = bool(self.config["autoAddDefinitions"])
         self.unknownsToSearch = int(self.config.get("unknownsToSearch", 3))
 

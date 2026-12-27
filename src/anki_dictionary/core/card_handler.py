@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from os.path import join
 from typing import Any
 
@@ -22,73 +23,162 @@ class CardCreationHandler:
     def __init__(self, midict):
         self.midict = midict
 
-    def addImgsToExportWindow(self, word: str, urls: list[str]) -> None:
+    def _in_background(
+        self,
+        task: Callable[[], Any],
+        on_success: Callable[[Any], None],
+        what: str,
+        exporter: Any = None,
+    ) -> None:
+        """Run a download off the main thread, then ``on_success`` on it.
+
+        ``task`` returns something falsy when nothing could be downloaded.
+        """
+
+        def on_done(future: Any) -> None:
+            if exporter is not None:
+                exporter.pendingDownloads -= 1
+            try:
+                result = future.result()
+                if result:
+                    on_success(result)
+                    return
+            except Exception as e:
+                logger.error(f"Error handling downloaded {what}: {e}")
+            tooltip(f"Could not download the {what}.")
+
+        self.midict.dictInt.mw.taskman.run_in_background(
+            task, on_done, uses_collection=False
+        )
+
+    def _export_in_background(
+        self, task: Callable[[], Any], on_success: Callable[[Any], None], what: str
+    ) -> None:
+        """Like ``_in_background``, but the card cannot be added until it ends."""
         self.initCardExporterIfNeeded()
-        img_separator = ""
-        imgs: list[str] = []
-        raw_paths: list[str] = []
+        exporter = self.midict.addWindow
+        exporter.pendingDownloads += 1
+        self._in_background(task, on_success, what, exporter)
+
+    def _current_notes(self) -> tuple[Any, Any]:
+        """The reviewer card id and editor note that "send to field" writes to."""
+        reviewer, editor = self.midict.reviewer, self.midict.currentEditor
+        card = reviewer.card if reviewer else None
+        return (card.id if card else None, editor.note if editor else None)
+
+    def _send_when_downloaded(
+        self, task: Callable[[], Any], name: str, what: str
+    ) -> None:
+        card_id, note = self._current_notes()
+
+        def send(html: str) -> None:
+            card_now, note_now = self._current_notes()
+            same_note = note is note_now or (
+                note and note_now and note.id and note.id == note_now.id
+            )
+            if card_now != card_id or not same_note:
+                tooltip(f"The card changed, so the {what} was not added.")
+                return
+            self.sendToField(name, html)
+
+        self._in_background(task, send, what)
+
+    def _download_images(
+        self, urls: list[str], allow_local: bool = False
+    ) -> Callable[[], list[tuple[str, str]]]:
+        """Return a task that saves images to the media folder.
+
+        The task returns (filename, full path) for every image it saved.
+        """
         auto_convert = self.midict.config.get("imageAutoConvert", True)
         media_dir = self.midict.dictInt.mw.col.media.dir()
-        for imgurl in urls:
-            try:
-                ext = (
-                    media_manager.image_ext_from_url(imgurl)
-                    if not auto_convert
-                    else media_manager.preferred_image_ext()
-                )
-                prefix = "base64" if imgurl.startswith("data:") else ""
-                filename = media_manager.unique_filename(prefix=prefix, ext=ext)
-                fullpath = join(media_dir, filename)
-                ok = media_manager.download_image(
-                    imgurl,
-                    fullpath,
-                    max_w=self.midict.maxW,
-                    max_h=self.midict.maxH,
-                    auto_convert=auto_convert,
-                )
-                if not ok:
-                    continue
-                raw_paths.append(fullpath)
-                imgs.append(f'<img src="{filename}">')
-            except Exception:
-                continue
-        if imgs:
-            self.midict.addWindow.addImgs(word, img_separator.join(imgs), raw_paths)
+        max_w, max_h = self.midict.maxW, self.midict.maxH
+
+        def task() -> list[tuple[str, str]]:
+            saved: list[tuple[str, str]] = []
+            for url in urls:
+                try:
+                    if allow_local and os.path.exists(url):
+                        filename = os.path.basename(url)
+                        media_manager.copy_to_media(url, filename, media_dir)
+                    else:
+                        ext = (
+                            media_manager.preferred_image_ext()
+                            if auto_convert
+                            else media_manager.image_ext_from_url(url)
+                        )
+                        prefix = "base64" if url.startswith("data:") else ""
+                        filename = media_manager.unique_filename(prefix=prefix, ext=ext)
+                        if not media_manager.download_image(
+                            url,
+                            join(media_dir, filename),
+                            max_w=max_w,
+                            max_h=max_h,
+                            auto_convert=auto_convert,
+                        ):
+                            continue
+                    saved.append((filename, join(media_dir, filename)))
+                except Exception as e:
+                    logger.error(f"Failed to process image: {url}: {e}")
+            return saved
+
+        return task
+
+    @staticmethod
+    def _download_audio(
+        url: str, folder: str, name: str = ""
+    ) -> Callable[[], tuple[str, str] | None]:
+        """Return a task that saves audio and returns (filename, full path)."""
+
+        def task() -> tuple[str, str] | None:
+            filename = name or media_manager.unique_filename(ext="mp3")
+            fullpath = join(folder, filename)
+            if media_manager.download_file(url, fullpath):
+                return filename, fullpath
+            return None
+
+        return task
+
+    def addImgsToExportWindow(self, word: str, urls: list[str]) -> None:
+        def add(saved: list[tuple[str, str]]) -> None:
+            tags = "".join(f'<img src="{name}">' for name, _path in saved)
+            self.midict.addWindow.addImgs(word, tags, [path for _name, path in saved])
+
+        self._export_in_background(self._download_images(urls), add, "image")
 
     def copyImagesToClipboard(self, urls_json: str) -> None:
         try:
             urls = json.loads(urls_json)
-            if not urls:
-                return
+        except ValueError as e:
+            logger.error(f"Error copying images to clipboard: {e}")
+            return
+        if not urls:
+            return
+        temp_dir = self.midict.temp_dir
 
-            mime_data = QMimeData()
-            url_list: list[QUrl] = []
-            first_image = None
-
+        def task() -> list[tuple[Any, str]]:
+            images: list[tuple[Any, str]] = []
             for idx, url in enumerate(urls):
                 try:
                     image = media_manager.load_image_from_url(url)
                     if image is None:
                         continue
-                    if first_image is None:
-                        first_image = image
                     ext = media_manager.image_ext_from_url(url)
-                    temp_path = join(self.midict.temp_dir, f"clipboard_img_{idx}.{ext}")
+                    temp_path = join(temp_dir, f"clipboard_img_{idx}.{ext}")
                     image.save(temp_path)
-                    url_list.append(QUrl.fromLocalFile(temp_path))
+                    images.append((image, temp_path))
                 except Exception as e:
                     logger.error(f"Error processing image {idx} for clipboard: {e}")
+            return images
 
-            if url_list:
-                mime_data.setUrls(url_list)
-                if first_image:
-                    mime_data.setImageData(first_image)
-                self.midict.dictInt.mw.app.clipboard().setMimeData(mime_data)
-                logger.debug(f"Copied {len(url_list)} images to clipboard.")
-            else:
-                logger.warning("No valid images found to copy to clipboard.")
-        except Exception as e:
-            logger.error(f"Error copying images to clipboard: {e}")
+        def copy(images: list[tuple[Any, str]]) -> None:
+            mime_data = QMimeData()
+            mime_data.setUrls([QUrl.fromLocalFile(path) for _image, path in images])
+            mime_data.setImageData(images[0][0])
+            self.midict.dictInt.mw.app.clipboard().setMimeData(mime_data)
+            logger.debug(f"Copied {len(images)} images to clipboard.")
+
+        self._in_background(task, copy, "image")
 
     def addDefToExportWindow(self, dictName: str, word: str, text: str) -> None:
         self.initCardExporterIfNeeded()
@@ -154,62 +244,31 @@ class CardCreationHandler:
         return fieldText
 
     def sendImgToField(self, urls: str) -> None:
-        if (self.midict.reviewer and self.midict.reviewer.card) or (
+        if not (self.midict.reviewer and self.midict.reviewer.card) and not (
             self.midict.currentEditor and self.midict.currentEditor.note
         ):
-            urls_list: list[str] = []
-            img_separator = ""
-            urls_data = json.loads(urls)
-            auto_convert = self.midict.config.get("imageAutoConvert", True)
-            media_dir = self.midict.dictInt.mw.col.media.dir()
-
-            for imgurl in urls_data:
-                try:
-                    if os.path.exists(imgurl):
-                        filename = os.path.basename(imgurl)
-                        media_manager.copy_to_media(imgurl, filename, media_dir)
-                        urls_list.append(f'<img src="{filename}">')
-                    else:
-                        ext = (
-                            media_manager.image_ext_from_url(imgurl)
-                            if not auto_convert
-                            else media_manager.preferred_image_ext()
-                        )
-                        prefix = "base64" if imgurl.startswith("data:") else ""
-                        filename = media_manager.unique_filename(prefix=prefix, ext=ext)
-                        ok = media_manager.download_image(
-                            imgurl,
-                            join(media_dir, filename),
-                            max_w=self.midict.maxW,
-                            max_h=self.midict.maxH,
-                            auto_convert=auto_convert,
-                        )
-                        if not ok:
-                            continue
-                        urls_list.append(f'<img src="{filename}">')
-                except Exception as e:
-                    logger.error(f"Failed to process image: {imgurl}: {e}")
-                    continue
-            if urls_list:
-                self.sendToField("Images", img_separator.join(urls_list))
-        else:
             logger.warning("no reviewer or editor")
             tooltip(
                 "No active reviewer or editor found. Please open a card to send images to a field."
             )
+            return
+
+        download = self._download_images(json.loads(urls), allow_local=True)
+        self._send_when_downloaded(
+            lambda: "".join(f'<img src="{name}">' for name, _path in download()),
+            "Images",
+            "image",
+        )
 
     def addAudioToExportWindow(self, word: str, url: str) -> None:
-        self.initCardExporterIfNeeded()
-        try:
-            filename = media_manager.unique_filename(ext="mp3")
-            fullpath = join(self.midict.temp_dir, filename)
-            if media_manager.download_file(url, fullpath):
-                tag = f"[sound:{filename}]"
-                self.exportAudio((fullpath, tag, filename))
-                self.midict.addWindow.exportWord(word)
-        except Exception as e:
-            logger.error(f"Error downloading Forvo audio: {e}")
-            tooltip(f"Failed to download audio: {e}")
+        def add(saved: tuple[str, str]) -> None:
+            filename, fullpath = saved
+            self.exportAudio((fullpath, f"[sound:{filename}]", filename))
+            self.midict.addWindow.exportWord(word)
+
+        self._export_in_background(
+            self._download_audio(url, self.midict.temp_dir), add, "audio"
+        )
 
     def sendAudioToField(self, url: str) -> None:
         if not (self.midict.reviewer and self.midict.reviewer.card) and not (
@@ -218,27 +277,25 @@ class CardCreationHandler:
             tooltip("No active reviewer or editor found.")
             return
 
-        try:
-            filename = media_manager.unique_filename(ext="mp3")
-            fullpath = join(self.midict.dictInt.mw.col.media.dir(), filename)
-            if media_manager.download_file(url, fullpath):
-                tag = f"[sound:{filename}]"
-                self.sendToField("Forvo", tag)
-        except Exception as e:
-            logger.error(f"Error sending Forvo audio to field: {e}")
-            tooltip(f"Failed to send audio to field: {e}")
+        download = self._download_audio(url, self.midict.dictInt.mw.col.media.dir())
+
+        def task() -> str:
+            saved = download()
+            return f"[sound:{saved[0]}]" if saved else ""
+
+        self._send_when_downloaded(task, "Forvo", "audio")
 
     def playAudio(self, url: str) -> None:
-        try:
-            filename = "temp_forvo_play.mp3"
-            fullpath = join(self.midict.temp_dir, filename)
-            if media_manager.download_file(url, fullpath):
-                from aqt.sound import play
+        def start(saved: tuple[str, str]) -> None:
+            from aqt.sound import play
 
-                play(fullpath)
-        except Exception as e:
-            logger.error(f"Error playing Forvo audio: {e}")
-            tooltip(f"Failed to play audio: {e}")
+            play(saved[1])
+
+        self._in_background(
+            self._download_audio(url, self.midict.temp_dir, "temp_forvo_play.mp3"),
+            start,
+            "audio",
+        )
 
     def sendToField(self, name: str, definition: str) -> None:
         clean_name = self.midict.db.cleanDictName(name)
