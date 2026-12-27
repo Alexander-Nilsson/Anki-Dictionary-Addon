@@ -390,6 +390,16 @@ Please review your template and notetype combination."""
         return True
 
     def addCard(self):
+        # Decks may have been added or deleted since the window was opened.
+        self.decks = self.getDecks()
+        if self.deck not in self.decks:
+            miInfo(
+                "The selected deck no longer exists, so the card was not"
+                " added. Please pick another deck and try again.",
+                level="wrn",
+            )
+            self.pushState()
+            return
         templateName = self.template
         if templateName in self.templates:
             template = self.templates[templateName]
@@ -413,14 +423,10 @@ Please review your template and notetype combination."""
                     if field in modelFields:
                         note[field] = template["separator"].join(fieldsValues[field])
                 note.set_tags_from_str(tagsField)
-                did = False
-                if self.deck in self.decks:
-                    did = self.decks[self.deck]
-                if did:
-                    if word and self.autoAddDefinitions:
-                        note = self.automaticallyAddDefinitions(note, word, template)
-                    if not self.addNote(note, did):
-                        return
+                if word and self.autoAddDefinitions:
+                    note = self.automaticallyAddDefinitions(note, word, template)
+                if not self.addNote(note, self.decks[self.deck]):
+                    return
                 if imgField and imgField in modelFields:
                     self.moveImageToMediaFolder()
                 if audioField and audioField in modelFields:
