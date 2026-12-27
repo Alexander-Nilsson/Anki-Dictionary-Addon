@@ -347,7 +347,7 @@
 #chromeBar .chromeSearch {
   position: relative;
   flex: 1 1 180px;
-  min-width: 140px;
+  min-width: 90px;
   display: flex;
   align-items: center;
 }
@@ -386,7 +386,9 @@
   padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--background);
+  /* Not the `background` shorthand: it would drop the arrow image that
+     legacy.css sets on every select. */
+  background-color: var(--background);
   color: var(--text);
   font-size: 13px;
   font-family: inherit;
@@ -394,7 +396,8 @@
 
 /* Scope: group + mode joined as one visual unit (S1). */
 #chromeBar .scopeWrap {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: stretch;
   border: 1px solid var(--border);
@@ -406,13 +409,31 @@
 #chromeBar .scopeWrap select {
   border: none;
   border-radius: 0;
-  background: transparent;
-  padding: 5px 6px 5px 8px;
+  background-color: transparent;
+  background-position: right 6px center;
+  padding: 5px 22px 5px 8px;
   font-size: 13px;
   color: var(--text);
   font-family: inherit;
   outline: none;
-  max-width: 110px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  field-sizing: content;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Narrow window: shrink the search box first and drop the pill's label. */
+@media (max-width: 560px) {
+  #chromeBar .chromeSearch {
+    flex-basis: 90px;
+  }
+
+  #chromeBar button.sourcePill span {
+    display: none;
+  }
 }
 
 #chromeBar .scopeWrap select:focus-visible {
