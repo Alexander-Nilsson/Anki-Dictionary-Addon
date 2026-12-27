@@ -35,7 +35,14 @@ class SearchQueryBuilder:
     def get_def_ex(self, sT: str) -> bool:
         return sT == "Definition"
 
+    @staticmethod
+    def escape_like(term: str) -> str:
+        """Make ``%`` and ``_`` in a search term match themselves in LIKE."""
+        return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
     def apply_search_type(self, terms: list[str], sT: str) -> list[str]:
+        if sT != "Exact":  # Exact uses "=", which has no wildcards.
+            terms[:] = [self.escape_like(term) for term in terms]
         for idx, _term in enumerate(terms):
             if sT in ("Forward", "Pronunciation"):
                 terms[idx] = terms[idx] + "%"
@@ -79,7 +86,13 @@ class SearchQueryBuilder:
 
     @staticmethod
     def get_query_criteria(col: str, terms: list[str], op: str = "LIKE") -> str:
-        clauses = [f" {col} {op} ? " for _ in terms]
+        # ESCAPE is only added when needed; most terms have nothing to escape.
+        clauses = [
+            f" {col} {op} ? ESCAPE '\\' "
+            if op == "LIKE" and "\\" in term
+            else f" {col} {op} ? "
+            for term in terms
+        ]
         return " OR ".join(clauses)
 
     @staticmethod
