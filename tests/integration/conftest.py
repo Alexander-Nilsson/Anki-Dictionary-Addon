@@ -78,6 +78,12 @@ def qapp():
             patch.setattr(AnkiApp, "__new__", lambda cls, *args: app)
             patch.setattr(AnkiApp, "__init__", lambda self, *args: None)
             yield app
+        # Windows still open when Python exits can crash it.
+        from PyQt6.QtCore import QEvent
+
+        for widget in app.topLevelWidgets():
+            widget.deleteLater()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         return
     yield app
 
