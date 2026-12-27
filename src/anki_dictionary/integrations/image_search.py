@@ -518,6 +518,11 @@ class DuckDuckGo(QRunnable):
             is_load_more = self.idName == "load_more"
             images = self.search(self.term, offset=self.search_offset)
 
+            if is_load_more and self.last_error:
+                # Not the end of the results, so let the user try again.
+                self.signals.noResults.emit(self.last_error)
+                return
+
             if not images:
                 html = "" if is_load_more else self._empty_state_html()
                 self.signals.resultsFound.emit([html, self.idName])

@@ -287,10 +287,11 @@ export function finishImageLoad(token: string, rendered: number): void {
   const pending = document.querySelectorAll(
     `.imgPending[data-img-token="${CSS.escape(token)}"]`,
   );
+  const container = pending[0]?.closest(".imageCont.horizontal-layout");
   for (const slot of Array.from(pending)) slot.remove();
-  if (rendered > 0) return;
-  const container = document.querySelector(".imageCont.horizontal-layout");
-  if (!container) return;
+  if (rendered > 0 || !container) return;
+  // A failed "load more" must not remove the images already shown.
+  if (container.querySelector(".imgBox:not(.imageLoader)")) return;
   // Every image failed to download — the search itself succeeded, so this is
   // not the "no results" state Python renders.
   const empty = document.createElement("div");
@@ -304,15 +305,11 @@ export function appendNewImages(html: string): void {
   try {
     // The clicked tile is still marked as loading; with several tabs open it
     // tells us which gallery asked for more.
-    const container =
-      document
-        .querySelector(".imageLoader.loading")
-        ?.closest(".imageCont.horizontal-layout") ??
-      document.querySelector(".imageCont.horizontal-layout");
-    if (!container) {
-      console.error("Image container not found");
-      return;
-    }
+    const container = document
+      .querySelector(".imageLoader.loading")
+      ?.closest(".imageCont.horizontal-layout");
+    // The tab was closed or searched again in the meantime.
+    if (!container) return;
     const scrollContainer =
       container.closest<HTMLElement>("#defBox") ?? container.parentElement;
     const currentScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;

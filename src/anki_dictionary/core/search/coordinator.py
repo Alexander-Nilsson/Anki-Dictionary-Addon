@@ -164,9 +164,9 @@ class ExternalServiceCoordinator:
             # exhausted — say so on the tile instead of a bare tooltip.
             if id_name == "load_more":
                 self._eval(
-                    "var btn = document.querySelector('.imageLoader'); "
+                    "var btn = document.querySelector('.imageLoader.loading'); "
                     "if (btn) { btn.textContent = 'No more images'; "
-                    "btn.classList.add('exhausted'); btn.onclick = null; }"
+                    "btn.classList.remove('loading'); btn.classList.add('exhausted'); btn.onclick = null; }"
                 )
             else:
                 self._show_no_images()
@@ -200,6 +200,8 @@ class ExternalServiceCoordinator:
         from aqt.utils import tooltip
 
         tooltip("No images found")
+        # Appending nothing makes a waiting "load more" tile clickable again.
+        self._safe_eval("appendNewImages('');")
 
     # ── helpers ────────────────────────────────────
 
