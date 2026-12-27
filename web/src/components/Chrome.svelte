@@ -216,7 +216,7 @@
     <select
       class="scopeGroup"
       aria-label="Dictionary group"
-      title="Dictionary group"
+      title={`Dictionary group: ${ui.group}`}
       bind:value={ui.group}
       onchange={() => {
         if (ui.group) pycmd(CMD.setGroup(ui.group));
@@ -230,7 +230,7 @@
     <select
       class="scopeMode"
       aria-label="Search mode"
-      title="Search mode: how the term is matched"
+      title={`Search mode: ${ui.searchMode}`}
       bind:value={ui.searchMode}
       onchange={() => {
         if (ui.searchMode) pycmd(CMD.setSearchMode(ui.searchMode));
