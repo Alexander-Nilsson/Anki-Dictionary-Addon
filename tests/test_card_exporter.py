@@ -708,5 +708,40 @@ class TestCardExporter(unittest.TestCase):
         self.assertIs(self.exporter.scrollArea, self.exporter.window)
 
 
+class TestMissingDeck(unittest.TestCase):
+    """Adding a card to a deck that is gone must not throw the card away."""
+
+    def _add_card(self, decks_now, decks_before=None):
+        exporter = MagicMock()
+        exporter.template = "T"
+        exporter.templates = {"T": {"noteType": "Basic", "separator": ""}}
+        exporter.deck = "Spanish"
+        exporter.decks = decks_before or {"Default": 1}
+        exporter.getDecks.return_value = decks_now
+        exporter.getFieldsValues.return_value = ({"Front": ["x"]}, None, None, "")
+        exporter.autoAddDefinitions = False
+        module = "anki_dictionary.exporters.card_exporter"
+        with patch(f"{module}.Note"), patch(f"{module}.miInfo") as info:
+            CardExporter.addCard(exporter)
+        return exporter, info
+
+    def test_deleted_deck_keeps_the_form_and_warns(self):
+        exporter, info = self._add_card({"Default": 1})
+        info.assert_called_once()
+        exporter.addNote.assert_not_called()
+        exporter.clearCurrent.assert_not_called()
+
+    def test_deck_deleted_while_the_window_is_open(self):
+        exporter, info = self._add_card({"Default": 1}, {"Default": 1, "Spanish": 2})
+        info.assert_called_once()
+        exporter.addNote.assert_not_called()
+
+    def test_deck_created_after_opening_is_found(self):
+        exporter, info = self._add_card({"Default": 1, "Spanish": 2})
+        info.assert_not_called()
+        self.assertEqual(exporter.addNote.call_args[0][1], 2)
+        exporter.clearCurrent.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
