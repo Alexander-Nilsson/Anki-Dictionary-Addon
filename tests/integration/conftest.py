@@ -55,6 +55,9 @@ def qapp():
     Uses the ``offscreen`` Qt platform plugin so tests can run without
     a display server at all.  Session-scoped so all widget tests share
     a single instance.
+
+    The instance is an ``AnkiApp`` that Anki sessions reuse.  Anki would
+    otherwise create a second QApplication, which crashes Windows on exit.
     """
     import os
 
@@ -68,8 +71,14 @@ def qapp():
         # Qt.AA_ShareOpenGLContexts but avoids the Qt 6.9 abort
         # under virtual framebuffers.
         import PyQt6.QtWebEngineWidgets  # noqa: F401
+        from aqt import AnkiApp
 
-        app = QApplication([])
+        app = AnkiApp(["anki"])
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(AnkiApp, "__new__", lambda cls, *args: app)
+            patch.setattr(AnkiApp, "__init__", lambda self, *args: None)
+            yield app
+        return
     yield app
 
 

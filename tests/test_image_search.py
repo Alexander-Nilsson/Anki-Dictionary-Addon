@@ -230,7 +230,9 @@ class TestDuckDuckGoProcessImage(unittest.TestCase):
             with patch("anki_dictionary.integrations.image_search.temp_dir", "/tmp"):
                 result = ddg.process_image(url, b"valid_content")
                 self.assertEqual(result, expected_name)
-                mock_img.save.assert_called_once_with("/tmp/" + expected_name, "WEBP")
+                mock_img.save.assert_called_once_with(
+                    os.path.join("/tmp", expected_name), "WEBP"
+                )
 
     def test_returns_empty_when_save_fails(self):
         ddg = DuckDuckGo()
