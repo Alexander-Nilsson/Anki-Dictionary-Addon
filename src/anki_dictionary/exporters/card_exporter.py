@@ -83,6 +83,10 @@ class CardExporter:
         self.definitionList = []
         # Parallel to definitionList: `file://` thumbnails for image rows.
         self.definitionThumbs = []
+        # Images and audio still downloading; the card waits for them.
+        self.pendingDownloads = 0
+        # Lets a download notice that its card is gone.
+        self.timesCleared = 0
         self.autoAddDefinitions = bool(self.config["autoAddDefinitions"])
         self.unknownsToSearch = int(self.config.get("unknownsToSearch", 3))
 
@@ -488,6 +492,7 @@ Please review your template and notetype combination."""
         )
 
     def clearCurrent(self):
+        self.timesCleared += 1
         self.sentence_html = ""
         self.secondary_html = ""
         self.notes_html = ""
