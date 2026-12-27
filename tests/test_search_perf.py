@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -210,6 +211,18 @@ def test_parallel_definition_search_matches_serial(three_dicts):
     with patch.object(builder, "_scan_tables", return_value={}):
         assert parallel == _definition_search(db, group)
     assert len(parallel) == 3
+
+
+def test_definition_search_works_when_the_parallel_scan_fails(three_dicts):
+    db, group = three_dicts
+    expected = _definition_search(db, group)
+    db.search_query_builder._row_cache.clear()
+    with patch(
+        "anki_dictionary.core.search.query.sqlite3.connect",
+        side_effect=sqlite3.OperationalError("unable to open database file"),
+    ) as connect:
+        assert _definition_search(db, group) == expected
+    assert connect.call_count == 3
 
 
 def test_definition_search_sees_uncommitted_rows(three_dicts):
