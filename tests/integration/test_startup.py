@@ -64,14 +64,26 @@ def test_raising_the_window_keeps_always_on_top(monkeypatch, on_top):
     window.setWindowFlags.assert_not_called()
 
 
-def test_open_settings_are_closed_with_the_profile(monkeypatch):
-    import anki_dictionary.core.hooks as hooks
+@pytest.mark.parametrize("already_closed", [True, False])
+def test_settings_are_deleted_with_the_profile(qapp, monkeypatch, already_closed):
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtWidgets import QWidget
 
-    settings = MagicMock()
-    mw = SimpleNamespace(dictSettings=settings)
-    monkeypatch.setattr(hooks, "mw", mw)
+    import anki_dictionary.core.hooks as hooks
+    from anki_dictionary.ui.settings.settings_gui import SettingsGui
+
+    monkeypatch.setattr(hooks, "mw", SimpleNamespace())
+    with patch.object(SettingsGui, "__init__", QWidget.__init__):
+        settings = SettingsGui()
+    settings.mw = SimpleNamespace(dictSettings=settings)
+    settings.show()
+    if already_closed:
+        settings.close()
+    other = QWidget()
+    deleted = []
+    settings.destroyed.connect(lambda: deleted.append("settings"))
+    other.destroyed.connect(lambda: deleted.append("other"))
+
     hooks.closeDictionary()
-    settings.close.assert_called_once_with()
-    settings.deleteLater.assert_called_once_with()
-    assert mw.dictSettings is None
-    hooks.closeDictionary()  # nothing left to close
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert deleted == ["settings"]

@@ -57,12 +57,13 @@ def closeDictionary():
     """Close dictionary when profile is unloaded."""
     if hasattr(mw, "ankiDictionary") and mw.ankiDictionary:
         mw.ankiDictionary.hide()  # ty:ignore[unresolved-attribute]
-    settings = getattr(mw, "dictSettings", None)
-    if settings:
-        # Left open, it crashes Anki on exit.
-        mw.__dict__["dictSettings"] = None
-        settings.close()
-        settings.deleteLater()
+    from ..ui.settings.settings_gui import SettingsGui
+
+    # Settings windows can crash Anki on exit, even ones that were closed.
+    for window in aqt.qt.QApplication.topLevelWidgets():
+        if isinstance(window, SettingsGui):
+            window.close()
+            window.deleteLater()
     hotkeys = getattr(mw, "hkThread", None)
     if hotkeys is not None:
         try:
