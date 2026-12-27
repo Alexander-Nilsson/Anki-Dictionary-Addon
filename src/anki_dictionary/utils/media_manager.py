@@ -72,6 +72,17 @@ def image_ext_from_url(url: str, fallback: str = "webp") -> str:
     return ext if ext in known else fallback
 
 
+def _shrink_to_fit(image: QImage, max_w: int, max_h: int) -> QImage:
+    """Scale ``image`` down to the given box; never enlarge it."""
+    if image.width() <= max_w and image.height() <= max_h:
+        return image
+    return image.scaled(
+        QSize(max_w, max_h),
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+
+
 def _headers() -> dict[str, str]:
     return {"User-Agent": _USER_AGENT}
 
@@ -112,11 +123,7 @@ def download_image(
                 image = _decode_with_pillow(file_data)
             if image.isNull():
                 return False
-            image = image.scaled(
-                QSize(max_w, max_h),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
+            image = _shrink_to_fit(image, max_w, max_h)
             return image.save(dest_path)
         else:
             with open(dest_path, "wb") as f:
@@ -170,11 +177,7 @@ def scale_image(
         image = QImage(source_path)
         if image.isNull():
             return False
-        image = image.scaled(
-            QSize(max_w, max_h),
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
+        image = _shrink_to_fit(image, max_w, max_h)
         return image.save(dest_path, fmt)
     except Exception as e:
         logger.error(f"Failed to scale image {source_path}: {e}")

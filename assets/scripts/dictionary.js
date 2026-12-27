@@ -1137,33 +1137,21 @@ function appendNewImages(html) {
         // Find new images in the temporary div
         const newImages = tempDiv.querySelectorAll('.imgBox');
         
-        // Remove the old load-more tile from the container
-        const oldTile = container.querySelector('.imageLoader');
-        if (oldTile) {
-            oldTile.remove();
-        }
-        
         // Append new images to the existing container
         newImages.forEach((img, index) => {
             img.style.animationDelay = `${(index + 1) * 0.1}s`;
             container.appendChild(img);
         });
         
-        // Add a fresh load-more tile at the end
-        const loadMoreTile = document.createElement('div');
-        loadMoreTile.className = 'imgBox imageLoader';
-        loadMoreTile.innerHTML = '<div class="imageHighlight"></div><div class="loadMoreIcon">+</div><div class="loadMoreText">Load More</div>';
-        
-        // Restore the term from an existing tile's onclick attribute
-        const existingTile = document.querySelector('.imageLoader');
-        if (existingTile) {
-            const match = existingTile.getAttribute('onclick').match(/loadMoreImages\(this,\s*['"](.+?)['"]\)/);
-            if (match) {
-                loadMoreTile.setAttribute('onclick', "loadMoreImages(this, '" + match[1] + "')");
-            }
+        // Move the load-more tile to the end and make it clickable again
+        const loadMoreTile = container.querySelector('.imageLoader');
+        if (loadMoreTile) {
+            loadMoreTile.classList.remove('loading');
+            loadMoreTile.querySelector('.loadMoreIcon').textContent = '+';
+            loadMoreTile.querySelector('.loadMoreText').textContent = 'Load More';
+            container.appendChild(loadMoreTile);
         }
-        container.appendChild(loadMoreTile);
-        
+
         // Ensure the container maintains scrolling capability
         if (scrollContainer) {
             scrollContainer.style.overflowY = 'auto';

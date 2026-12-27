@@ -920,6 +920,8 @@ class SearchPipeline:
         self.coordinator.trigger_forvo(term, self.midict.config, id_name, language)
 
     def _trigger_image_search(self, term: str, id_name: str) -> None:
+        # A new search starts from the first page again.
+        getattr(self.midict, "image_offsets", {}).pop(term, None)
         self.coordinator.trigger_image_search(term, self.midict.config, id_name, 0)
 
     def _render_llm_placeholder(self, dict_count: int, font: str, id_name: str) -> str:
