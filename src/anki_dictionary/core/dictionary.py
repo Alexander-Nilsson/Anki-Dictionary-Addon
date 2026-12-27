@@ -431,13 +431,16 @@ class DictInterface(QWidget):
         return stretch
 
     def setAlwaysOnTop(self):
+        # Changing window flags hides the window, so show it again, but only
+        # if it was open to begin with.
+        was_visible = self.isVisible()
         if self.alwaysOnTop:
             self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
-            self.show()
         else:
             self.setWindowFlags(
                 self.windowFlags() & ~Qt.WindowType.WindowStaysOnTopHint
             )
+        if was_visible:
             self.show()
 
     def reloadConfig(self, config):
@@ -774,7 +777,6 @@ class DictInterface(QWidget):
         self.alwaysOnTop = self.config["dictAlwaysOnTop"]
         if previouslyOnTop != self.alwaysOnTop:
             self.setAlwaysOnTop()
-        self.setAlwaysOnTop()
 
         if self.config["tooltips"]:
             self.dictGroups.setToolTip("Select the dictionary group.")
