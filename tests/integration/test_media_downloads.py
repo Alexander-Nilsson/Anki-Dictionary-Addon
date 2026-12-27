@@ -127,3 +127,38 @@ def test_failed_download_is_reported(handler):
     _finish(handler)
     handler.sendToField.assert_not_called()
     assert "Could not download" in handler.tooltip.call_args[0][0]
+
+
+def test_download_is_dropped_when_the_form_was_cleared(handler):
+    window = handler.midict.addWindow
+    window.timesCleared = 0
+    handler.addImgsToExportWindow("old word", ["u"])
+    window.timesCleared += 1
+    _finish(handler)
+    window.addImgs.assert_not_called()
+    handler.tooltip.assert_not_called()
+    assert window.pendingDownloads == 0
+
+
+def test_clearing_the_form_is_counted():
+    from anki_dictionary.exporters.card_exporter import CardExporter
+
+    exporter = CardExporter.__new__(CardExporter)
+    exporter.timesCleared = 0
+    exporter.pushState = MagicMock()
+    exporter.clearCurrent()
+    assert exporter.timesCleared == 1
+
+
+@pytest.mark.parametrize("pending", [0, 1])
+def test_card_is_not_added_while_media_is_downloading(pending):
+    import anki_dictionary.exporters.exporter_bridge as module
+
+    exporter = MagicMock(pendingDownloads=pending)
+    bridge = SimpleNamespace(exporter=exporter)
+    with patch.object(module, "tooltip") as tooltip:
+        module.ExporterBridge._handle(bridge, 'exporter:add:{"word": "cat"}')
+    # What the user typed is kept either way.
+    exporter.apply_web_state.assert_called_once_with({"word": "cat"})
+    assert exporter.addCard.called == (not pending)
+    assert tooltip.called == bool(pending)

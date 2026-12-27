@@ -58,7 +58,14 @@ class CardCreationHandler:
         self.initCardExporterIfNeeded()
         exporter = self.midict.addWindow
         exporter.pendingDownloads += 1
-        self._in_background(task, on_success, what, exporter)
+        times_cleared = exporter.timesCleared
+
+        def add(result: Any) -> None:
+            # Cleared or closed meanwhile: do not add it to the next card.
+            if exporter.timesCleared == times_cleared:
+                on_success(result)
+
+        self._in_background(task, add, what, exporter)
 
     def _current_notes(self) -> tuple[Any, Any]:
         """The reviewer card id and editor note that "send to field" writes to."""
