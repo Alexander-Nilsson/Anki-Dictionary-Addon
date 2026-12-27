@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -81,9 +82,21 @@ def _search(db, table, term, limit=10, covering_column=None):
     )
 
 
-def test_frequency_index_is_created_lazily(db_and_table):
+def test_import_creates_every_search_index(db_and_table):
+    db, table = db_and_table
+    names = {
+        row[0]
+        for row in db.conn.execute("SELECT name FROM sqlite_master WHERE type='index'")
+    }
+    assert {"itf" + table, "iaf" + table, "ipf" + table} <= names
+
+
+def test_missing_frequency_index_is_created_lazily(db_and_table):
+    """Dictionaries imported by older versions do not have the index yet."""
     db, table = db_and_table
     cursor = db._get_cursor()
+    cursor.execute(f'DROP INDEX "itf{table}"')
+    db.commitChanges()
     cursor.execute(
         "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?;",
         ("itf" + table,),
@@ -164,6 +177,77 @@ def test_covering_column_is_only_used_for_leading_wildcards():
     assert SearchQueryBuilder._covering_column("term", "LIKE", ["x%"]) is None
     assert SearchQueryBuilder._covering_column("term", "=", ["%x%"]) is None
     assert SearchQueryBuilder._covering_column("definition", "LIKE", ["%x%"]) is None
+
+
+@pytest.fixture
+def three_dicts(db_and_table):
+    db, table = db_and_table
+    lid = db.getLangId("Japanese")
+    for name, term in (("Second", "eat"), ("Third", "snack")):
+        _, _, dict_name = db.addDict(name, "Japanese", "[]")
+        db.importToDict(
+            db.formatDictName(lid, dict_name),
+            [(term, "", "", "", "To eat", "", "", 1, "")],
+        )
+    db.commitChanges()
+    return db, {"dictionaries": db.getAllDictsWithLang()}
+
+
+def _definition_search(db, group, term="eat"):
+    with patch(
+        "anki_dictionary.core.search.query.get_addon_config", return_value=CONFIG
+    ):
+        return db.searchTerm(term, group, {}, "Definition", False, "50", 1000)
+
+
+def test_parallel_definition_search_matches_serial(three_dicts):
+    db, group = three_dicts
+    builder = db.search_query_builder
+    with patch.object(builder, "execute_search") as serial:
+        parallel = _definition_search(db, group)
+    serial.assert_not_called()
+
+    builder._row_cache.clear()
+    with patch.object(builder, "_scan_tables", return_value={}):
+        assert parallel == _definition_search(db, group)
+    assert len(parallel) == 3
+
+
+def test_definition_search_works_when_the_parallel_scan_fails(three_dicts):
+    db, group = three_dicts
+    expected = _definition_search(db, group)
+    db.search_query_builder._row_cache.clear()
+    with patch(
+        "anki_dictionary.core.search.query.sqlite3.connect",
+        side_effect=sqlite3.OperationalError("unable to open database file"),
+    ) as connect:
+        assert _definition_search(db, group) == expected
+    assert connect.call_count == 3
+
+
+def test_definition_search_sees_uncommitted_rows(three_dicts):
+    db, group = three_dicts
+    table = next(d["dict"] for d in group["dictionaries"] if "Third" in d["dict"])
+    db.importToDict(table, [("lunch", "", "", "", "To eat at noon", "", "", 1, "")])
+    terms = [r["term"] for rows in _definition_search(db, group).values() for r in rows]
+    assert "lunch" in terms
+
+
+@pytest.mark.parametrize(
+    "typo, expected",
+    [
+        ("recieve", "receive"),
+        ("definately", "definitely"),
+        ("aplle", "apple"),
+        ("pparis", "Paris"),
+        ("食べり", "食べる"),
+    ],
+)
+def test_similar_terms_finds_the_intended_word(db_and_table, typo, expected):
+    db, table = db_and_table
+    words = ["receive", "definitely", "apple", "Paris", "record", "define", "ape"]
+    db.importToDict(table, [(w, "", "", "", "x", "", "", 1, "") for w in words])
+    assert expected in db.get_similar_terms(table, typo)
 
 
 def test_orjson_parser_handles_utf8_and_fallbacks():

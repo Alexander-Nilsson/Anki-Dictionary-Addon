@@ -486,10 +486,10 @@ class SearchPipeline:
     def _build_suggestions(self, term: str) -> list[str]:
         """Fuzzy 'did you mean' suggestions from the loaded dictionaries (U4).
 
-        Compares the cleaned term against terms already present in the
-        dictionaries (closest edit-distance / prefix neighbours), returning up
-        to 4 suggestions. Uses only the selected group's dictionaries and a
-        rough Levenshtein so it stays cheap on a normal search.
+        Compares the cleaned term against similarly spelled terms in the
+        dictionaries (closest edit-distance), returning up to 4 suggestions.
+        Uses only the selected group's dictionaries and a rough Levenshtein so
+        it stays cheap on a normal search.
         """
         suggestions: list[str] = []
         cleaned = clean_term(term).strip().lower()
@@ -506,7 +506,7 @@ class SearchPipeline:
             if d_name in ("Images", "LLM", "Forvo"):
                 continue
             try:
-                candidates = self.midict.db.get_terms_for_suggestions(d_name, limit=40)
+                candidates = self.midict.db.get_similar_terms(d_name, cleaned)
             except Exception:
                 candidates = []
             for cand in candidates:
