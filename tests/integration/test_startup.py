@@ -2,21 +2,29 @@
 
 import ctypes
 import logging
+import os
 import sys
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 
-def test_warnings_do_not_open_ankis_error_dialog(capsys):
+@pytest.fixture
+def log_handlers(monkeypatch):
+    """Start without log handlers, and close the ones the test creates."""
+    root = logging.getLogger("AnkiDict")
+    monkeypatch.setattr(root, "handlers", [])
+    yield root.handlers
+    for handler in root.handlers:
+        handler.close()
+
+
+def test_warnings_do_not_open_ankis_error_dialog(capsys, log_handlers):
     from anki_dictionary.utils.logger import get_logger
 
-    logger = get_logger("test_startup")
-    try:
-        logger.warning("Forvo unavailable")
-    finally:
-        logging.getLogger("AnkiDict.test_startup").handlers.clear()
+    get_logger("test_startup").warning("Forvo unavailable")
     printed = capsys.readouterr()
     assert "Forvo unavailable" in printed.out
     assert printed.err == ""  # Anki shows anything written here in a dialog
@@ -87,3 +95,41 @@ def test_settings_are_deleted_with_the_profile(qapp, monkeypatch, already_closed
     hooks.closeDictionary()
     qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert deleted == ["settings"]
+
+
+@pytest.fixture
+def old_log(tmp_path, monkeypatch, log_handlers):
+    """A log file from an earlier day, which the next message rotates."""
+    import aqt
+
+    import anki_dictionary.utils.logger as module
+
+    monkeypatch.setattr(aqt, "mw", MagicMock())
+    monkeypatch.setattr(module, "get_addon_root", lambda: str(tmp_path))
+    log = tmp_path / "logs" / "addon.log"
+    log.parent.mkdir()
+    log.write_text("yesterday\n")
+    two_days_ago = time.time() - 2 * 86400
+    os.utime(log, (two_days_ago, two_days_ago))
+    return log
+
+
+def test_log_file_is_rotated_with_several_loggers(old_log, capsys):
+    from anki_dictionary.utils.logger import get_logger
+
+    loggers = [get_logger("test_a"), get_logger("test_b")]
+    for number, logger in enumerate(loggers):
+        logger.debug(f"message {number}")
+    assert capsys.readouterr().err == ""
+    text = old_log.read_text(encoding="utf-8")
+    assert "yesterday" not in text
+    assert text.count("message 0") == text.count("message 1") == 1
+
+
+def test_locked_log_file_does_not_open_an_error_dialog(old_log, monkeypatch, capsys):
+    from anki_dictionary.utils.logger import get_logger
+
+    monkeypatch.setattr(os, "rename", MagicMock(side_effect=PermissionError))
+    get_logger("test_a").debug("message")
+    os.rename.assert_called()
+    assert capsys.readouterr().err == ""
