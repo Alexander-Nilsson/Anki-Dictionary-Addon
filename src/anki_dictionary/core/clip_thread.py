@@ -56,7 +56,11 @@ class ClipThread(QObject):
             log.warning(f"Error initializing ClipThread: {e}")
             self.keyboard = None
 
-        self._last_clipboard = ""
+        # Text copied before Anki started is not a new search.
+        try:
+            self._last_clipboard = mw.app.clipboard().text().strip()
+        except Exception:
+            self._last_clipboard = ""
         self._clip_timer = QTimer(self)
         self._clip_timer.setInterval(800)
         self._clip_timer.timeout.connect(self.poll_clipboard)

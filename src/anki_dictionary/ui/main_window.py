@@ -189,6 +189,29 @@ def getMacWelcomeScreen():
         return ""
 
 
+def _raise_on_windows(window):
+    """Bring a window to the front.
+
+    Windows ignores ``raise_()`` when another program is active, so the window
+    is made topmost for a moment.  ``setWindowFlags`` can do that too, but it
+    hides and re-creates the window, which flashes.
+    """
+    import ctypes
+
+    HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
+    SWP_NOSIZE, SWP_NOMOVE = 0x0001, 0x0002
+    order = [HWND_TOPMOST]
+    if not window.alwaysOnTop:
+        order.append(HWND_NOTOPMOST)
+    for position in order:
+        ctypes.windll.user32.SetWindowPos(  # ty:ignore[unresolved-attribute]
+            ctypes.c_void_p(int(window.winId())),
+            ctypes.c_void_p(position),
+            *(0, 0, 0, 0),
+            SWP_NOSIZE | SWP_NOMOVE,
+        )
+
+
 def showAfterGlobalSearch():
     """Show dictionary after global search."""
     if mw.ankiDictionary and mw.ankiDictionary.isVisible():  # ty:ignore[unresolved-attribute]
@@ -200,14 +223,7 @@ def showAfterGlobalSearch():
             )
             mw.ankiDictionary.raise_()  # ty:ignore[unresolved-attribute]
         else:
-            mw.ankiDictionary.setWindowFlags(
-                mw.ankiDictionary.windowFlags() | Qt.WindowType.WindowStaysOnTopHint
-            )
-            mw.ankiDictionary.show()
-            mw.ankiDictionary.setWindowFlags(
-                mw.ankiDictionary.windowFlags() & ~Qt.WindowType.WindowStaysOnTopHint
-            )
-            mw.ankiDictionary.show()
+            _raise_on_windows(mw.ankiDictionary)  # ty:ignore[unresolved-attribute]
 
 
 def dictionaryInit(terms=False):
